@@ -22,8 +22,9 @@ export function configureApp(app: INestApplication): void {
 		}
 		next();
 	});
-	// Courses, Resources, and Rooms own JSON validation, including malformed and empty payloads.
+	// These contexts own JSON validation, including malformed and empty payloads.
 	app.use('/api/v1/courses', raw({ type: () => true, limit: '1mb' }));
+	app.use('/api/v1/professors', raw({ type: () => true, limit: '1mb' }));
 	app.use('/api/v1/resources', raw({ type: () => true, limit: '1mb' }));
 	app.use('/api/v1/rooms', raw({ type: () => true, limit: '1mb' }));
 	app.use(json({ limit: '1mb' }));
