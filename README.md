@@ -1,5 +1,28 @@
 # BFF — contribuição do Grupo 05
 
+## Lessons — Grupo 02
+
+Proxy das 13 operações de `docs/open-api/bff.yaml`: coleção de aulas (GET/POST),
+`/api/v1/lessons/generate` (POST), aula (GET/PUT/PATCH/DELETE), coleção de tópicos
+(GET/POST) e tópico (GET/PUT/PATCH/DELETE). O domínio valida JWT, permissões e regras
+de negócio. O BFF encaminha Bearer ou access token do cookie OAuth, filtros, corpo
+bruto e respostas, incluindo Location, X-Total-Count e recusas LE-*.
+
+Usa `LESSONS_BASE_URL` (origem, default `http://lessons:8108`) e as variáveis existentes
+`BFF_HTTP_*` e `BFF_CIRCUIT_BREAKER_*`. Retry somente em GET/HEAD; escritas têm uma
+tentativa. Rede, timeout e circuito aberto retornam 503 no envelope `LE-503`.
+
+Validação: `npm test -- --runInBand lessons` e `npm run build`.
+O snapshot `openapi/` inclui Lessons e seus schemas; `npm run test:contract`
+verifica as 13 operações e as referências offline.
+Com a stack real (BFF, Lessons, Classes, OAuth/Keycloak e dependências) disponível:
+`npm run test:e2e:lessons`. O E2E compara as 13 operações com o domínio usando UUIDs
+inexistentes, sem criar dados. CRUD e geração com sucesso ainda precisam do contrato
+de integração de Classes alinhado (`professorIds`/`weeklySlots`). Não há mocks nesse E2E;
+os testes HTTP do módulo isolam somente o downstream.
+
+---
+
 BFF em Node.js 24 (>=24.15), NestJS 12 e TypeScript. A branch `bff/grupo05` integra
 Reservations do Grupo 03, Rooms do Grupo 08 e Students do Grupo 04, e acrescenta Courses.
 
@@ -39,6 +62,7 @@ docker compose up -d --build bff
 | `CLASSES_BASE_URL` | `BFF_CLASSES_BASE_URL` | Origem HTTP de Classes, sem `/api/v1` |
 | `STUDENTS_BASE_URL` | `BFF_STUDENTS_BASE_URL` | Origem HTTP de Students |
 | `EMPLOYEES_BASE_URL` | `BFF_EMPLOYEES_BASE_URL` | Origem HTTP de Employees, sem `/api/v1` |
+| `PROFESSORS_BASE_URL` | `BFF_PROFESSORS_BASE_URL` | Origem HTTP de Professors, sem `/api/v1` |
 | `RESERVATIONS_BASE_URL` | `BFF_RESERVATIONS_BASE_URL` | Origem HTTP de Reservations |
 | `ROOMS_BASE_URL` | `BFF_ROOMS_BASE_URL` | Origem HTTP de Rooms |
 | `RESOURCES_BASE_URL` | `BFF_RESOURCES_BASE_URL` | Origem HTTP de Resources, sem `/api/v1` |
@@ -103,6 +127,14 @@ com `code: BFF-DOWNSTREAM-UNAVAILABLE`.
 
 `EMPLOYEES_BASE_URL` é só a origem HTTP (sem `/api/v1`); o prefixo do contrato é
 montado no serviço.
+
+## Módulo `professors` (Grupo 07)
+
+Sob `/api/v1/professors`. GET da coleção e GET do item acrescentam `classes` do semestre em curso (`professorId` = `_id`), `employeeName` e, se houver, `employeeEmail`. Sem turma, `classes` é `[]`. Falha de classes ou de employees, ou funcionário inexistente nessa leitura, responde 503 `application/problem+json` com `code` `BFF-DEPENDENCY`, sem devolver o professor pela metade.
+
+O POST consulta o funcionário antes de criar. Inexistente devolve o 404 de employees. Inativo (`status` diferente de `Active`) devolve 409 `problem+json` com `code` `BFF-EMPLOYEE-INACTIVE` e não chama professors. PUT, PATCH, DELETE e as rotas de `academic-degrees` são proxy.
+
+`PROFESSORS_BASE_URL` é só a origem (default `http://professors:8102`).
 
 ## Módulo `rooms` (Grupo 08)
 
@@ -250,7 +282,8 @@ Testes: `npm test` cobre o proxy/read-model com fronteira HTTP real e o contrato
 | `src/modules/rooms/` | Grupo 08 |
 | `src/modules/students/` | Grupo 04 |
 | `src/modules/resources/` | resources (UX-S3) |
-| `src/modules/lessons/`, `src/modules/professors/`, … | um grupo cada |
+| `src/modules/professors/` | Grupo 07 |
+| `src/modules/lessons/`, … | um grupo cada |
 | `src/modules/ocupacao/` | FR-29, dono único a definir |
 | `common/` | compartilhado |
 
