@@ -71,13 +71,13 @@ describe('BFF rooms — fim a fim', () => {
 		if (errors.length) throw new Error(`Falha na limpeza E2E:\n${errors.join('\n')}`);
 	});
 
-	it('GET /health responde UP anonimamente', async () => {
+	it('a saúde do BFF responde sem exigir token', async () => {
 		const res = await http('GET', `${bff}/health`);
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual({ status: 'UP' });
 	});
 
-	it('POST /rooms cria salas e prepara uma turma vinculada', async () => {
+	it('criar sala devolve 201 e a sala nasce habilitada', async () => {
 		roomId = await createRoom(room);
 		secondRoomId = await createRoom(secondRoom);
 		const { year, semester } = currentSemester();
@@ -98,14 +98,14 @@ describe('BFF rooms — fim a fim', () => {
 		expect(result.body).toMatchObject({ id: expect.any(String), roomId });
 	});
 
-	it('GET /rooms sem filtro devolve classes em cada sala', async () => {
+	it('listar salas traz o campo classes em cada uma', async () => {
 		const res = await api('GET', path);
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual(expect.any(Array));
 		for (const item of res.body) expect(item.classes).toEqual(expect.any(Array));
 	});
 
-	it('GET /rooms com filtro exato devolve a sala com a turma vinculada', async () => {
+	it('filtrar por código acha a sala, com a turma do semestre', async () => {
 		const res = await api('GET', `${path}?code=${room.code}`);
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual([expect.objectContaining({
@@ -113,13 +113,13 @@ describe('BFF rooms — fim a fim', () => {
 		})]);
 	});
 
-	it('GET /rooms com filtro sem resultado devolve RM-404', async () => {
+	it('filtro sem resultado devolve 404 do domínio, não lista vazia', async () => {
 		const res = await api('GET', `${path}?code=E2E-${stamp}-Z`);
 		expect(res.status).toBe(404);
 		expect(res.body.error_code).toBe('RM-404');
 	});
 
-	it('GET /rooms preserva paginação, ordenação e X-Total-Count', async () => {
+	it('paginação e ordenação passam intactas, com X-Total-Count', async () => {
 		for (const [page, code] of [secondRoom.code, room.code].entries()) {
 			const query = new URLSearchParams({ building: room.building, page: String(page), size: '1', sort: 'code,desc' });
 			// O helper http retorna apenas corpo, status e Content-Type.
@@ -132,19 +132,19 @@ describe('BFF rooms — fim a fim', () => {
 		}
 	});
 
-	it('GET /rooms/{id} inclui a turma vinculada', async () => {
+	it('abrir uma sala traz as turmas que ela sedia no semestre', async () => {
 		const res = await api('GET', roomPath());
 		expect(res.status).toBe(200);
 		expect(res.body.classes).toEqual([expect.objectContaining({ id: classId, roomId })]);
 	});
 
-	it('GET /rooms/{id} de sala sem turma no semestre devolve classes vazio', async () => {
+	it('sala sem turma devolve classes vazio, não omite o campo', async () => {
 		const res = await api('GET', `${path}/${secondRoomId}`);
 		expect(res.status).toBe(200);
 		expect(res.body.classes).toEqual([]);
 	});
 
-	it('PUT /rooms/{id} substitui a sala', async () => {
+	it('substituir a sala por inteiro (PUT) grava os novos dados', async () => {
 		const body = { ...room, capacity: 50, name: 'Sala substituída' };
 		const res = await api('PUT', roomPath(), body);
 		expect(res.status).toBe(200);
@@ -152,14 +152,14 @@ describe('BFF rooms — fim a fim', () => {
 		expect(res.body).not.toHaveProperty('classes');
 	});
 
-	it('PATCH /rooms/{id} altera a capacidade', async () => {
+	it('alterar só a capacidade (PATCH) não mexe no resto', async () => {
 		const res = await api('PATCH', roomPath(), { capacity: 55 });
 		expect(res.status).toBe(200);
 		expect(res.body).toMatchObject({ id: roomId, capacity: 55 });
 		expect(res.body).not.toHaveProperty('classes');
 	});
 
-	it('POST /rooms/{id}/accessibility-features cria a característica', async () => {
+	it('criar recurso de acessibilidade na sala devolve 201', async () => {
 		const res = await api('POST', featuresPath(), feature);
 		if (res.status === 201 && typeof res.body.id === 'string') {
 			featureId = res.body.id;
@@ -169,32 +169,32 @@ describe('BFF rooms — fim a fim', () => {
 		expect(res.body).toMatchObject({ ...feature, id: expect.any(String) });
 	});
 
-	it('GET /rooms/{id}/accessibility-features lista a característica', async () => {
+	it('listar os recursos de acessibilidade da sala', async () => {
 		const res = await api('GET', featuresPath());
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual([expect.objectContaining({ id: featureId, ...feature })]);
 	});
 
-	it('GET /rooms/{id}/accessibility-features/{featureId} lê a característica', async () => {
+	it('abrir um recurso de acessibilidade pelo id', async () => {
 		const res = await api('GET', featurePath());
 		expect(res.status).toBe(200);
 		expect(res.body).toMatchObject({ id: featureId, ...feature });
 	});
 
-	it('PUT /rooms/{id}/accessibility-features/{featureId} substitui a característica', async () => {
+	it('substituir o recurso de acessibilidade por inteiro', async () => {
 		const body = { code: 'ELEVATOR', description: null, present: false };
 		const res = await api('PUT', featurePath(), body);
 		expect(res.status).toBe(200);
 		expect(res.body).toMatchObject(body);
 	});
 
-	it('PATCH /rooms/{id}/accessibility-features/{featureId} altera a característica', async () => {
+	it('alterar só um campo do recurso de acessibilidade', async () => {
 		const res = await api('PATCH', featurePath(), { present: true });
 		expect(res.status).toBe(200);
 		expect(res.body).toMatchObject({ id: featureId, present: true });
 	});
 
-	it('DELETE /rooms/{id}/accessibility-features/{featureId} exclui a característica', async () => {
+	it('excluir o recurso de acessibilidade o tira da lista', async () => {
 		const res = await api('DELETE', featurePath());
 		expect(res.status).toBe(204);
 		expect(res.body).toBeUndefined();
@@ -209,13 +209,13 @@ describe('BFF rooms — fim a fim', () => {
 		expect(list.body).toEqual([]);
 	});
 
-	it('GET /rooms sem token devolve RM-401', async () => {
+	it('sem token, o BFF recusa com 401 do domínio', async () => {
 		const res = await http('GET', `${bff}${path}`);
 		expect(res.status).toBe(401);
 		expect(res.body.error_code).toBe('RM-401');
 	});
 
-	it('student pode ler uma sala e recebe RM-403 ao tentar criar', async () => {
+	it('aluno lê salas, mas recebe 403 ao tentar criar', async () => {
 		const read = await api('GET', roomPath(), undefined, studentToken);
 		expect(read.status).toBe(200);
 		expect(read.body.classes).toEqual(expect.any(Array));
@@ -225,7 +225,7 @@ describe('BFF rooms — fim a fim', () => {
 		expect(write.body.error_code).toBe('RM-403');
 	});
 
-	it('DELETE /rooms/{id} exclui a sala e o GET seguinte devolve 404', async () => {
+	it('excluir a sala some das consultas (exclusão lógica)', async () => {
 		const res = await api('DELETE', roomPath());
 		expect(res.status).toBe(204);
 		expect(res.body).toBeUndefined();
@@ -233,7 +233,7 @@ describe('BFF rooms — fim a fim', () => {
 		expect((await api('GET', roomPath())).status).toBe(404);
 	});
 
-	it('sala excluída logicamente some das listas e não aceita PUT, PATCH, DELETE nem características', async () => {
+	it('sala excluída recusa PUT, PATCH, DELETE e novos recursos', async () => {
 		const gone = await api('GET', `${path}?code=${room.code}`);
 		expect(gone.status).toBe(404);
 		expect(gone.body.error_code).toBe('RM-404');

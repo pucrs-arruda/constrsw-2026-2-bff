@@ -1,0 +1,27 @@
+{
+  "moduleFileExtensions": [
+    "js",
+    "json",
+    "ts"
+  ],
+  "rootDir": "..",
+  "testRegex": "test/e2e/.*\\.e2e-spec\\.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": [
+      "ts-jest",
+      {
+        "tsconfig": "<rootDir>/test/tsconfig.e2e.json"
+      }
+    ]
+  },
+  "testEnvironment": "node",
+  "maxWorkers": 1,
+  "reporters": [
+    [
+      "<rootDir>/test/reporters/checklist.cjs",
+      {
+        "titulo": "BFF \u00b7 m\u00f3dulo rooms (Grupo 08) \u00b7 verifica\u00e7\u00e3o ponta a ponta"
+      }
+    ]
+  ]
+}

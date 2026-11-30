@@ -1,7 +1,7 @@
 {
   "name": "constrsw-bff",
   "version": "1.0.0",
-  "description": "BFF do Closed CRAS — composição e proxy entre o frontend Angular e os nove contextos",
+  "description": "BFF do Closed CRAS \u2014 composi\u00e7\u00e3o e proxy entre o frontend Angular e os nove contextos",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
@@ -16,7 +16,7 @@
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand",
     "test:e2e:classes": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand test/e2e/classes.e2e-spec.ts",
     "test:e2e:courses": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand test/e2e/courses.e2e-spec.ts",
-    "test:e2e:rooms": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand test/e2e/rooms.e2e-spec.ts",
+    "test:e2e:rooms": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e-checklist.json --runInBand test/e2e/rooms.e2e-spec.ts",
     "test:e2e:students": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand test/e2e/students.e2e-spec.ts",
     "test:e2e:lessons": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand test/e2e/lessons.e2e-spec.ts",
     "test:e2e:reservations": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand test/e2e/reservations.e2e-spec.ts",
