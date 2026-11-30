@@ -281,4 +281,48 @@ describe('Proxy de classes (fronteira BFF↔domínio)', () => {
 		expect(body.status).toBe(503);
 		expect(body.code).toBe('BFF-DOWNSTREAM-UNAVAILABLE');
 	});
+
+	it('NFR-LGPD-2: filtra studentIds para conter apenas o próprio aluno quando o JWT é exclusivamente student', async () => {
+		const selfId = '550e8400-e29b-41d4-a716-446655440040';
+		const classmateId = '550e8400-e29b-41d4-a716-446655440041';
+		const classWithRoster = { ...SAMPLE_CLASS, studentIds: [selfId, classmateId] };
+		const studentJwt = fakeJwt({ sub: selfId, realm_access: { roles: ['student'] } });
+
+		nextResponse = json(200, [classWithRoster]);
+		const listRes = await request(app.getHttpServer())
+			.get('/api/v1/classes')
+			.set('authorization', `Bearer ${studentJwt}`)
+			.expect(200);
+		expect(listRes.body[0].studentIds).toEqual([selfId]);
+
+		nextResponse = json(200, classWithRoster);
+		const itemRes = await request(app.getHttpServer())
+			.get(`/api/v1/classes/${CLASS_ID}`)
+			.set('authorization', `Bearer ${studentJwt}`)
+			.expect(200);
+		expect(itemRes.body.studentIds).toEqual([selfId]);
+	});
+
+	it('mantém studentIds completo para coordenador e professor', async () => {
+		const roster = [
+			'550e8400-e29b-41d4-a716-446655440040',
+			'550e8400-e29b-41d4-a716-446655440041',
+		];
+		nextResponse = json(200, { ...SAMPLE_CLASS, studentIds: roster });
+
+		for (const role of ['coordenador', 'professor']) {
+			const jwt = fakeJwt({ sub: 'user-1', realm_access: { roles: [role] } });
+			const res = await request(app.getHttpServer())
+				.get(`/api/v1/classes/${CLASS_ID}`)
+				.set('authorization', `Bearer ${jwt}`)
+				.expect(200);
+			expect(res.body.studentIds).toEqual(roster);
+		}
+	});
 });
+
+function fakeJwt(payload: Record<string, unknown>): string {
+	const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+	const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+	return `${header}.${body}.sig`;
+}

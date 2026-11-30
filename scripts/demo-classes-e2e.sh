@@ -36,7 +36,7 @@ else
   C_RESET=""; C_BOLD=""; C_DIM=""; C_BLUE=""; C_CYAN=""; C_GREEN=""; C_RED=""; C_YELLOW=""
 fi
 
-TOTAL_STEPS=12
+TOTAL_STEPS=13
 PASSED=0
 FAILED=0
 HAPPY_COUNT=0
@@ -58,6 +58,8 @@ fi
 
 CLASS_ID=""
 IMPORTED_ID=""
+KEPT_CLASS_ID=""
+KEPT_CLASS_CODE="APRES-${STAMP}"
 REVIEW_ID=""
 
 pause_step() {
@@ -212,6 +214,25 @@ if [[ -z "$ADMIN_TOKEN" || -z "$STUDENT_TOKEN" ]]; then
 fi
 STUDENT_ID="$(jwt_sub "$STUDENT_TOKEN")"
 echo -e "${C_GREEN}✔ Tokens obtidos com sucesso${C_RESET} (admin=${ADMIN_USER} | student=${STUDENT_USER}, sub=${STUDENT_ID})"
+
+# Se o serviço courses estiver rodando no BFF, usa uma disciplina real para aparecer com nome bonito no Frontend!
+REAL_COURSE_ID="$(curl -sS --max-time 4 -H "Authorization: Bearer ${ADMIN_TOKEN}" "${BFF_URL}/api/v1/courses" 2>/dev/null | python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin)
+    print(d[0]["id"] if isinstance(d,list) and d and "id" in d[0] else "")
+except Exception:
+    print("")' || true)"
+if [[ -n "$REAL_COURSE_ID" ]]; then
+  COURSE_ID="$REAL_COURSE_ID"
+fi
+
+# Se o serviço students estiver rodando no BFF, pega também 1 aluno real para já aparecer matriculado no Frontend!
+REAL_STUDENT_ID="$(curl -sS --max-time 4 -H "Authorization: Bearer ${ADMIN_TOKEN}" "${BFF_URL}/api/v1/students" 2>/dev/null | python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin)
+    print(d[0]["id"] if isinstance(d,list) and d and "id" in d[0] else "")
+except Exception:
+    print("")' || true)"
 pause_step
 
 # 1. Healthcheck anônimo
@@ -314,6 +335,19 @@ else
   echo -e "  ${C_RED}✘ Confirmação pós-DELETE falhou:${C_RESET} esperava 404, veio ${AFTER_DEL_CODE}."
 fi
 
+# 13. Cria 1 turma final persistida (NÃO removida no cleanup) para mostrar ao vivo no Frontend e Grafana!
+if [[ -n "$REAL_STUDENT_ID" ]]; then
+  KEPT_STUDENTS="[\"${REAL_STUDENT_ID}\",\"${STUDENT_ID}\"]"
+else
+  KEPT_STUDENTS="[\"${STUDENT_ID}\"]"
+fi
+KEPT_BODY="{\"courseId\":\"${COURSE_ID}\",\"roomId\":\"${ROOM_ID}\",\"professorId\":\"${PROF_ID}\",\"studentIds\":${KEPT_STUDENTS},\"year\":${YEAR},\"semester\":${SEMESTER},\"startDate\":\"${START_DATE}\",\"endDate\":\"${END_DATE}\",\"seats\":40,\"code\":\"${KEPT_CLASS_CODE}\",\"label\":\"Turma Apresentação ${STAMP}\",\"modality\":\"presencial\"}"
+run_step "13" "FELIZ" \
+  "Inserindo turma final (${KEPT_CLASS_CODE}) e MANTENDO no banco para visualização ao vivo no Frontend" \
+  "POST" "/api/v1/classes" "201" "$ADMIN_TOKEN" "$KEPT_BODY" \
+  "Turma mantida no banco! Abra o Frontend para vê-la listada."
+KEPT_CLASS_ID="$(json_field "$LAST_BODY" "id")"
+
 echo ""
 echo -e "${C_BOLD}${C_BLUE}================================================================================${C_RESET}"
 echo -e "${C_BOLD}  RESUMO FINAL DA DEMONSTRAÇÃO BFF — CLASSES (GRUPO 01)${C_RESET}"
@@ -321,11 +355,13 @@ echo -e "${C_BLUE}==============================================================
 echo -e "  Cenários executados : ${TOTAL_STEPS} (${HAPPY_COUNT} casos felizes + ${SAD_COUNT} casos de erro)"
 echo -e "  Aprovados           : ${C_GREEN}${PASSED}${C_RESET}"
 echo -e "  Falhas              : $([[ "$FAILED" -eq 0 ]] && echo -e "${C_GREEN}0${C_RESET}" || echo -e "${C_RED}${FAILED}${C_RESET}")"
-echo -e "  Limpeza             : turmas de demonstração removidas automaticamente"
+echo -e "  Limpeza             : turmas temporárias removidas; turma ${C_BOLD}${KEPT_CLASS_CODE}${C_RESET} MANTIDA!"
+echo -e "  Turma mantida (ID)  : ${KEPT_CLASS_ID}"
 echo ""
+echo -e "  Abrir turma no Front: http://localhost:8080/turmas/${KEPT_CLASS_ID}"
+echo -e "  Lista no Frontend   : http://localhost:8080/turmas"
 echo -e "  Grafana ao vivo     : http://localhost:3000/d/constrsw-classes-bff/classes-and-bff-e28094-observabilidade-grupo-01"
 echo -e "  Swagger Classes     : http://localhost:8182/swagger-ui.html"
-echo -e "  Frontend Turmas     : http://localhost:8080/turmas"
 echo -e "${C_BLUE}================================================================================${C_RESET}"
 
 [[ "$FAILED" -eq 0 ]]
