@@ -319,6 +319,79 @@ describe('Proxy de classes (fronteira BFF↔domínio)', () => {
 			expect(res.body.studentIds).toEqual(roster);
 		}
 	});
+
+	it('RBAC (NFR-CTR-2 / AUTH-4): bloqueia escrita em classes com 403 no BFF para student, professor e funcionario', async () => {
+		const server = app.getHttpServer();
+		for (const role of ['student', 'professor', 'funcionario']) {
+			const jwt = fakeJwt({ sub: 'user-1', realm_access: { roles: [role] } });
+
+			const postRes = await request(server)
+				.post('/api/v1/classes')
+				.set('authorization', `Bearer ${jwt}`)
+				.send({ seats: 40 })
+				.expect(403);
+			expect(JSON.parse(postRes.text).code).toBe('AUTH-4');
+
+			await request(server)
+				.post('/api/v1/classes/import')
+				.set('authorization', `Bearer ${jwt}`)
+				.send([])
+				.expect(403);
+
+			await request(server)
+				.put(`/api/v1/classes/${CLASS_ID}`)
+				.set('authorization', `Bearer ${jwt}`)
+				.send({ seats: 40 })
+				.expect(403);
+
+			await request(server)
+				.patch(`/api/v1/classes/${CLASS_ID}`)
+				.set('authorization', `Bearer ${jwt}`)
+				.send({ seats: 40 })
+				.expect(403);
+
+			await request(server)
+				.delete(`/api/v1/classes/${CLASS_ID}`)
+				.set('authorization', `Bearer ${jwt}`)
+				.expect(403);
+		}
+		expect(sent).toHaveLength(0);
+	});
+
+	it('RBAC (AUTH-6): bloqueia escrita em reviews para coordenador/administrator/funcionario e permite para student/professor', async () => {
+		const server = app.getHttpServer();
+		for (const role of ['coordenador', 'administrator', 'funcionario']) {
+			const jwt = fakeJwt({ sub: 'user-1', realm_access: { roles: [role] } });
+			const res = await request(server)
+				.post(`/api/v1/classes/${CLASS_ID}/reviews`)
+				.set('authorization', `Bearer ${jwt}`)
+				.send({ ordinalRating: 'good' })
+				.expect(403);
+			expect(JSON.parse(res.text).code).toBe('AUTH-6');
+		}
+		expect(sent).toHaveLength(0);
+
+		nextResponse = json(201, SAMPLE_REVIEW);
+		for (const role of ['student', 'professor']) {
+			const jwt = fakeJwt({ sub: 'user-1', realm_access: { roles: [role] } });
+			await request(server)
+				.post(`/api/v1/classes/${CLASS_ID}/reviews`)
+				.set('authorization', `Bearer ${jwt}`)
+				.send({ ordinalRating: 'good' })
+				.expect(201);
+		}
+		expect(sent).toHaveLength(2);
+	});
+
+	it('RBAC (AUTH-5): bloqueia leitura em classes para perfil funcionario sem papel de turma', async () => {
+		const jwt = fakeJwt({ sub: 'emp-1', realm_access: { roles: ['funcionario'] } });
+		const res = await request(app.getHttpServer())
+			.get('/api/v1/classes')
+			.set('authorization', `Bearer ${jwt}`)
+			.expect(403);
+		expect(JSON.parse(res.text).code).toBe('AUTH-5');
+		expect(sent).toHaveLength(0);
+	});
 });
 
 function fakeJwt(payload: Record<string, unknown>): string {

@@ -35,6 +35,10 @@ export class ClassesService {
 	constructor(@Inject(CLASSES_DOWNSTREAM) private readonly downstream: DownstreamService) {}
 
 	async forward(request: ForwardClassesRequest): Promise<DownstreamResponse> {
+		const denied = checkClassesRbac(request);
+		if (denied) {
+			return denied;
+		}
 		try {
 			const response = await this.downstream.send({
 				method: request.method,
@@ -58,15 +62,33 @@ export class ClassesService {
 	}
 }
 
-const ROSTER_READER_ROLES = new Set([
+const CLASS_MANAGER_ROLES = new Set([
 	'coordenador',
 	'coordinator',
 	'administrator',
 	'admin',
-	'professor',
+]);
+
+const PROFESSOR_ROLES = new Set(['professor']);
+
+const ROSTER_READER_ROLES = new Set([
+	...CLASS_MANAGER_ROLES,
+	...PROFESSOR_ROLES,
 ]);
 
 const STUDENT_ROLES = new Set(['student', 'aluno']);
+
+const CLASS_READER_ROLES = new Set([
+	...ROSTER_READER_ROLES,
+	...STUDENT_ROLES,
+]);
+
+const REVIEW_AUTHOR_ROLES = new Set([
+	...PROFESSOR_ROLES,
+	...STUDENT_ROLES,
+]);
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 interface DecodedJwtClaims {
 	sub?: string;
@@ -93,15 +115,105 @@ function decodeJwtPayload(token: string | undefined): DecodedJwtClaims | null {
 	}
 }
 
-function isStudentOnlyClaims(claims: DecodedJwtClaims | null): boolean {
+function extractNormalizedRoles(claims: DecodedJwtClaims | null): string[] | null {
 	if (!claims) {
-		return false;
+		return null;
 	}
-	const roles = [
+	const hasRoleClaim =
+		Array.isArray(claims.realm_access?.roles) || Array.isArray(claims.roles);
+	if (!hasRoleClaim) {
+		return null;
+	}
+	return [
 		...(Array.isArray(claims.realm_access?.roles) ? claims.realm_access.roles : []),
 		...(Array.isArray(claims.roles) ? claims.roles : []),
 	].map((r) => String(r).trim().toLowerCase());
+}
 
+function forbiddenResponse(code: string, detail: string): DownstreamResponse {
+	return {
+		status: 403,
+		contentType: PROBLEM_CONTENT_TYPE,
+		body: JSON.stringify({
+			type: 'about:blank',
+			title: 'Acesso negado',
+			status: 403,
+			code,
+			detail,
+		}),
+	};
+}
+
+/**
+ * RBAC fail-closed no BFF alinhado a NFR-CTR-2 e AUTH-4..AUTH-6:
+ * - Escrita em `/api/v1/classes` (POST/PUT/PATCH/DELETE e /import): somente coordenador/admin.
+ * - Escrita em `/reviews`: somente professor/student (coordenador/admin/funcionario não criam nem alteram avaliações alheias).
+ * - Leitura em `/api/v1/classes`: coordenador/admin, professor ou student (funcionario sem outro papel recebe 403).
+ *
+ * Requisições sem token ou sem JWT decodificável seguem ao downstream para validação JWKS (401).
+ */
+function checkClassesRbac(request: ForwardClassesRequest): DownstreamResponse | null {
+	const claims = decodeJwtPayload(request.bearerToken);
+	const roles = extractNormalizedRoles(claims);
+	if (!roles) {
+		return null;
+	}
+
+	const method = request.method.toUpperCase();
+	const pathWithoutQuery = request.suffix.split('?')[0];
+	const isReviewsPath = pathWithoutQuery.includes('/reviews');
+
+	if (isReviewsPath) {
+		if (WRITE_METHODS.has(method)) {
+			const canAuthorReview = roles.some((r) => REVIEW_AUTHOR_ROLES.has(r));
+			if (!canAuthorReview) {
+				return forbiddenResponse(
+					'AUTH-6',
+					'Apenas professor atribuído ou aluno matriculado na turma pode criar, alterar ou excluir a própria avaliação.',
+				);
+			}
+		}
+		else if (method === 'GET') {
+			const canRead = roles.some((r) => CLASS_READER_ROLES.has(r));
+			if (!canRead) {
+				return forbiddenResponse(
+					'AUTH-5',
+					'Seu perfil não tem permissão para consultar avaliações de turmas.',
+				);
+			}
+		}
+		return null;
+	}
+
+	if (WRITE_METHODS.has(method)) {
+		const canManage = roles.some((r) => CLASS_MANAGER_ROLES.has(r));
+		if (!canManage) {
+			return forbiddenResponse(
+				'AUTH-4',
+				'Apenas coordenador ou administrador pode criar, editar, importar ou excluir turmas.',
+			);
+		}
+		return null;
+	}
+
+	if (method === 'GET') {
+		const canRead = roles.some((r) => CLASS_READER_ROLES.has(r));
+		if (!canRead) {
+			return forbiddenResponse(
+				'AUTH-5',
+				'Seu perfil não tem permissão para consultar turmas.',
+			);
+		}
+	}
+
+	return null;
+}
+
+function isStudentOnlyClaims(claims: DecodedJwtClaims | null): boolean {
+	const roles = extractNormalizedRoles(claims);
+	if (!roles) {
+		return false;
+	}
 	const hasStudent = roles.some((r) => STUDENT_ROLES.has(r));
 	const canReadRoster = roles.some((r) => ROSTER_READER_ROLES.has(r));
 	return hasStudent && !canReadRoster;
